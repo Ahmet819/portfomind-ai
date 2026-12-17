@@ -1,0 +1,26 @@
+name: Gerçek veri backtest
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"   # her pazartesi 07:17 (TR)
+permissions:
+  contents: write
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: pytest -q
+      - run: python backtest.py
+      - name: Sonuçları depoya yaz
+        run: |
+          git config user.name "portfomind-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -f BACKTEST.md results/backtest_results.json results/*.png
+          git diff --cached --quiet || git commit -m "Backtest: gerçek veriyle sonuçlar güncellendi ($(date -u +%F))"
+          git push

@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+.env
+*.csv
+*.parquet
+results/*
+!results/backtest_results.json
+!results/*.png
