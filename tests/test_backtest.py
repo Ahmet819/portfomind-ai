@@ -45,3 +45,13 @@ def test_christoffersen_detects_clustering():
     iid = (rng.random(1000) < 0.05).astype(int)
     assert risk.christoffersen_ind(clustered)[1] < 0.01
     assert risk.christoffersen_ind(iid)[1] > 0.01
+
+
+def test_regime_models_and_explain(rets):
+    from portfomind import regime
+    pr = risk.portfolio_returns(rets, np.ones(4) / 4)
+    df = regime.make_features(pr, extra=rets[["A0"]].rename(columns={"A0": "endeks"}))
+    model, sc = regime.train_and_evaluate(df, n_splits=3)
+    assert {"naif_f1", "xgboost_v1_f1", "xgboost_v2_f1"} <= set(sc)
+    pred, s = regime.explain(model, df.drop(columns="hedef_vol").iloc[[-1]])
+    assert pred in (0, 1, 2) and len(s) == len(model.feature_names_)
