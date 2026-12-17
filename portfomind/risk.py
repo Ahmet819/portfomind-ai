@@ -93,3 +93,17 @@ def summary(returns, weights, alpha=0.95):
         "risk_katkisi": dict(zip(returns.columns, map(float, rc))),
         "guven_duzeyi": alpha,
     }
+
+
+def christoffersen_ind(hits):
+    """Christoffersen bağımsızlık testi: VaR ihlalleri kümeleniyor mu? (LR, p-değeri)"""
+    h = np.asarray(hits, int)
+    a, b = h[:-1], h[1:]
+    n00, n01 = int(((a == 0) & (b == 0)).sum()), int(((a == 0) & (b == 1)).sum())
+    n10, n11 = int(((a == 1) & (b == 0)).sum()), int(((a == 1) & (b == 1)).sum())
+    def ll(p, k0, k1):
+        p = min(max(p, 1e-12), 1 - 1e-12)
+        return k0 * np.log(1 - p) + k1 * np.log(p)
+    p01 = n01 / max(n00 + n01, 1); p11 = n11 / max(n10 + n11, 1); p = (n01 + n11) / max(len(a), 1)
+    lr = -2 * (ll(p, n00 + n10, n01 + n11) - ll(p01, n00, n01) - ll(p11, n10, n11))
+    return float(lr), float(1 - stats.chi2.cdf(lr, 1))
