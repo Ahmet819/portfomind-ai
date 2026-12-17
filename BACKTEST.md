@@ -1,6 +1,6 @@
 # PortfoMind AI — Backtest Sonuçları
 
-> Otomatik üretildi: 2026-12-17 14:03 UTC · `python backtest.py`
+> Otomatik üretildi: 2026-12-17 14:20 UTC · `python backtest.py`
 
 ## Veri ve varsayımlar
 
@@ -8,18 +8,29 @@
 - Dönem: 2016-01-05 – 2026-12-17 (2856 işlem günü), kaynak: Yahoo Finance (düzeltilmiş kapanış)
 - Eğitim penceresi 504 gün, yeniden dengeleme 21 günde bir, tek varlık üst sınırı %40, açığa satış yok
 - İşlem maliyeti 10 bp + kayma 5 bp, devir başına
-- Look-ahead önlemi: ağırlıklar yalnızca yeniden dengeleme gününden önceki verilerle hesaplanır, ertesi gün uygulanır; ağırlıklar dönem içinde fiyatla kayar. Risksiz faiz 0 alınmıştır (Sharpe/Sortino TL bazında mutlak getiriyle).
+- Look-ahead önlemi: ağırlıklar yalnızca yeniden dengeleme gününden önceki verilerle hesaplanır, ertesi gün uygulanır; ağırlıklar dönem içinde fiyatla kayar. TL tablosunda risksiz faiz 0 alınmıştır; USD tablosunda ABD hazine bonosu faizi kullanılır.
 
 ## 1. Örneklem dışı portföy performansı (net)
 
 | Yöntem | CAGR | Volatilite | Sharpe | Sortino | Maks. düşüş | CVaR %95 1g | Ort. devir |
 |---|---|---|---|---|---|---|---|
-| Eşit ağırlık (benchmark) | %44.13 | %20.46 | 1.79 | 2.71 | %-22.40 | %2.76 | %6.58 |
-| Minimum varyans | %41.30 | %15.99 | 2.16 | 3.24 | %-23.30 | %2.13 | %8.20 |
-| Minimum CVaR | %41.53 | %16.28 | 2.13 | 3.21 | %-26.06 | %2.09 | %12.12 |
-| Markowitz (ort.-varyans) | %43.65 | %20.17 | 1.80 | 2.72 | %-28.84 | %2.62 | %19.44 |
+| Eşit ağırlık (benchmark) | %44.12 | %20.46 | 1.79 | 2.71 | %-22.40 | %2.76 | %6.58 |
+| Minimum varyans | %41.29 | %15.99 | 2.16 | 3.24 | %-23.30 | %2.13 | %8.20 |
+| Minimum CVaR | %41.52 | %16.28 | 2.13 | 3.21 | %-26.06 | %2.09 | %12.12 |
+| Markowitz (ort.-varyans) | %43.63 | %20.17 | 1.80 | 2.72 | %-28.84 | %2.62 | %19.44 |
 
-Karşılaştırma: maliyetsiz eşit ağırlık CAGR %44.30, Sharpe 1.79.
+Not: TL bazındaki getirilerin önemli kısmı enflasyon ve kur artışından gelir; aynı dönemde yalnızca USD tutmak TL bazında yıllık %31.92 getirmiştir. Bu nedenle aşağıdaki USD bazlı tablo daha anlamlıdır.
+
+### USD bazında (risksiz faiz: ABD 13 haftalık hazine bonosu, dönem ort. %2.67)
+
+| Yöntem | CAGR (USD) | Volatilite | Sharpe | Sortino | Maks. düşüş |
+|---|---|---|---|---|---|
+| Eşit ağırlık (benchmark) | %9.24 | %23.23 | 0.27 | 0.37 | %-42.61 |
+| Minimum varyans | %7.10 | %15.01 | 0.28 | 0.39 | %-28.93 |
+| Minimum CVaR | %7.28 | %13.67 | 0.32 | 0.44 | %-27.52 |
+| Markowitz (ort.-varyans) | %8.87 | %18.13 | 0.32 | 0.46 | %-27.83 |
+
+Karşılaştırma: maliyetsiz eşit ağırlık CAGR %44.29, Sharpe 1.79.
 
 ![Birikimli değer](results/equity.png)
 
@@ -34,7 +45,7 @@ Karşılaştırma: maliyetsiz eşit ağırlık CAGR %44.30, Sharpe 1.79.
 | 2018 kur şoku | %11.56 / DD %-10.86 | %25.49 / DD %-11.12 | %26.85 / DD %-11.60 | %24.27 / DD %-13.88 |
 | 2020 pandemi | %3.21 / DD %-21.33 | %13.10 / DD %-11.74 | %14.36 / DD %-8.34 | %28.43 / DD %-8.22 |
 | 2021-22 kur oynaklığı | %73.71 / DD %-20.17 | %63.74 / DD %-23.30 | %66.92 / DD %-26.06 | %63.96 / DD %-28.84 |
-| 2023 sonrası | %359.80 / DD %-15.12 | %309.41 / DD %-10.82 | %315.43 / DD %-10.43 | %292.34 / DD %-15.73 |
+| 2023 sonrası | %359.35 / DD %-15.12 | %309.05 / DD %-10.82 | %315.14 / DD %-10.43 | %291.81 / DD %-15.73 |
 
 Hücre: dönem getirisi / dönem içi maksimum düşüş.
 
@@ -51,7 +62,7 @@ p > 0,05: model %5 düzeyinde reddedilmez. QLIKE: düşük daha iyi. CVaR uyumu:
 
 ## 4. Makine öğrenmesi risk rejimi (21 gün ileri, 3 sınıf)
 
-Zaman serisi çapraz doğrulama (5 kat, 21 gün boşluk) makro-F1: **XGBoost 0.326**, naif model (mevcut volatilite sürer) 0.382.
+Zaman serisi çapraz doğrulama (5 kat, 21 gün boşluk) makro-F1: **XGBoost 0.327**, naif model (mevcut volatilite sürer) 0.382.
 
 ## 5. AI Agent doğrulaması
 
