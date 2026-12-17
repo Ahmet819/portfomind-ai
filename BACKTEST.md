@@ -1,6 +1,6 @@
 # PortfoMind AI — Backtest Sonuçları
 
-> Otomatik üretildi: 2026-12-17 14:33 UTC · `python backtest.py`
+> Otomatik üretildi: 2026-12-17 14:40 UTC · `python backtest.py`
 
 ## Veri ve varsayımlar
 
@@ -15,9 +15,9 @@
 | Yöntem | CAGR | Volatilite | Sharpe | Sortino | Maks. düşüş | CVaR %95 1g | Ort. devir |
 |---|---|---|---|---|---|---|---|
 | Eşit ağırlık (benchmark) | %44.11 | %20.46 | 1.79 | 2.71 | %-22.40 | %2.76 | %6.58 |
-| Minimum varyans | %41.30 | %15.99 | 2.16 | 3.24 | %-23.30 | %2.13 | %8.20 |
-| Minimum CVaR | %41.53 | %16.28 | 2.13 | 3.21 | %-26.06 | %2.09 | %12.12 |
-| Markowitz (ort.-varyans) | %43.64 | %20.17 | 1.80 | 2.72 | %-28.84 | %2.62 | %19.44 |
+| Minimum varyans | %41.29 | %15.99 | 2.16 | 3.24 | %-23.30 | %2.13 | %8.20 |
+| Minimum CVaR | %41.52 | %16.28 | 2.13 | 3.21 | %-26.06 | %2.09 | %12.12 |
+| Markowitz (ort.-varyans) | %43.63 | %20.17 | 1.80 | 2.72 | %-28.84 | %2.62 | %19.44 |
 
 Not: TL bazındaki getirilerin önemli kısmı enflasyon ve kur artışından gelir; aynı dönemde yalnızca USD tutmak TL bazında yıllık %31.92 getirmiştir. Bu nedenle aşağıdaki USD bazlı tablo daha anlamlıdır.
 
@@ -26,11 +26,11 @@ Not: TL bazındaki getirilerin önemli kısmı enflasyon ve kur artışından ge
 | Yöntem | CAGR (USD) | Volatilite | Sharpe | Sortino | Maks. düşüş |
 |---|---|---|---|---|---|
 | Eşit ağırlık (benchmark) | %9.24 | %23.23 | 0.27 | 0.37 | %-42.61 |
-| Minimum varyans | %7.11 | %15.01 | 0.28 | 0.39 | %-28.93 |
+| Minimum varyans | %7.10 | %15.01 | 0.28 | 0.39 | %-28.93 |
 | Minimum CVaR | %7.28 | %13.67 | 0.32 | 0.45 | %-27.52 |
-| Markowitz (ort.-varyans) | %8.88 | %18.13 | 0.32 | 0.46 | %-27.83 |
+| Markowitz (ort.-varyans) | %8.87 | %18.13 | 0.32 | 0.46 | %-27.83 |
 
-Karşılaştırma: maliyetsiz eşit ağırlık CAGR %44.29, Sharpe 1.79.
+Karşılaştırma: maliyetsiz eşit ağırlık CAGR %44.28, Sharpe 1.79.
 
 ![Birikimli değer](results/equity.png)
 
@@ -45,7 +45,7 @@ Karşılaştırma: maliyetsiz eşit ağırlık CAGR %44.29, Sharpe 1.79.
 | 2018 kur şoku | %11.56 / DD %-10.86 | %25.49 / DD %-11.12 | %26.85 / DD %-11.60 | %24.27 / DD %-13.88 |
 | 2020 pandemi | %3.21 / DD %-21.33 | %13.10 / DD %-11.74 | %14.36 / DD %-8.34 | %28.43 / DD %-8.22 |
 | 2021-22 kur oynaklığı | %73.71 / DD %-20.17 | %63.74 / DD %-23.30 | %66.92 / DD %-26.06 | %63.96 / DD %-28.84 |
-| 2023 sonrası | %359.29 / DD %-15.12 | %309.22 / DD %-10.82 | %315.29 / DD %-10.43 | %292.03 / DD %-15.73 |
+| 2023 sonrası | %359.27 / DD %-15.12 | %309.05 / DD %-10.82 | %315.20 / DD %-10.43 | %291.87 / DD %-15.73 |
 
 Hücre: dönem getirisi / dönem içi maksimum düşüş.
 
@@ -67,10 +67,10 @@ Zaman serisi çapraz doğrulama (5 kat, 21 gün boşluk), makro-F1 (3 sınıf, r
 | Model | Ortalama | Katlar |
 |---|---|---|
 | Naif (mevcut volatilite sürer) | 0.354 | [0.319, 0.347, 0.351, 0.457, 0.296] |
-| XGBoost v1 (temel özellikler) | 0.320 | [0.274, 0.289, 0.21, 0.481, 0.346] |
-| XGBoost v2 (+ kur/endeks, ölçekten bağımsız özellikler, naif sınıf, dengeli ağırlık) | 0.357 | [0.344, 0.4, 0.286, 0.449, 0.305] |
+| XGBoost v1 (temel özellikler) | 0.320 | [0.274, 0.289, 0.211, 0.481, 0.345] |
+| XGBoost v2 (+ kur/endeks, ölçekten bağımsız özellikler, naif sınıf, dengeli ağırlık) | 0.357 | [0.344, 0.4, 0.286, 0.449, 0.306] |
 
-Sonuç: en iyi ML modeli (v2) naif modeli **geçiyor**.
+Sonuç: en iyi ML modeli (v2) ile naif model arasındaki ortalama fark +0.003 (katlar arası std 0.044, 3/5 katta önde). Fark anlamlı değil: model naif modelle **eşit** performans gösteriyor. 21 günlük ufukta volatilitenin kalıcılığı güçlü bir taban çizgisidir; model karar destekte açıklayıcı (SHAP) amaçla kullanılır.
 
 ## 5. AI Agent doğrulaması
 
