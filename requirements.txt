@@ -1,0 +1,13 @@
+numpy
+pandas
+scipy
+scikit-learn
+yfinance
+arch
+cvxpy
+xgboost
+shap
+plotly
+streamlit
+anthropic  # isteğe bağlı: AI raporu için ANTHROPIC_API_KEY
+pytest
