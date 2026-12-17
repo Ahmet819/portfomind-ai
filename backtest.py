@@ -1,45 +1,158 @@
-"""Gerçek veriyle geriye dönük testler. Çalıştırma: python backtest.py  (sonuçlar results/ klasörüne yazılır)
---demo ile internetsiz sentetik veriyle çalışır."""
+"""Gerçek veriyle geriye dönük testler.
+
+Çalıştırma:  python backtest.py          (Yahoo Finance, internet gerekir)
+             python backtest.py --demo   (sentetik veri, internetsiz)
+Çıktılar:    results/backtest_results.json, results/*.png, BACKTEST.md
+"""
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 
-from portfomind import data, optimize, risk, volatility, regime, agent
+from portfomind import agent, backtest_engine as be, data, metrics, regime, risk, volatility
 
-TICKERS = ["XU100.IS", "USDTRY=X", "GC=F", "THYAO.IS", "GARAN.IS", "BIMAS.IS"]
+TICKERS = ["XU100.IS", "USDTRY=X", "GC=F", "THYAO.IS", "GARAN.IS", "BIMAS.IS", "TUPRS.IS"]
+NAMES = {"XU100.IS": "BIST100", "USDTRY=X": "USD/TRY", "GC=F": "Altın (TL)", "THYAO.IS": "THYAO",
+         "GARAN.IS": "GARAN", "BIMAS.IS": "BIMAS", "TUPRS.IS": "TUPRS"}
+METHODS = {"esit": "Eşit ağırlık (benchmark)", "minvar": "Minimum varyans", "mincvar": "Minimum CVaR",
+           "markowitz": "Markowitz (ort.-varyans)"}
+CFG = dict(window=504, rebalance=21, cost_bps=10.0, slippage_bps=5.0, max_weight=0.4)
+OUT = Path("results")
+
+
+def pct(x):
+    return "—" if x is None or (isinstance(x, float) and np.isnan(x)) else f"%{100*x:.2f}"
 
 
 def main(demo=False):
-    prices = data.synthetic_prices() if demo else data.fetch_prices(TICKERS, start="2016-01-01")
+    OUT.mkdir(exist_ok=True)
+    prices = data.synthetic_prices(n=2200, k=6) if demo else data.fetch_prices(TICKERS, start="2016-01-01")
     rets = data.log_returns(prices)
-    n = rets.shape[1]
-    ew = np.ones(n) / n
+    res = {"olusturma": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), "demo": demo,
+           "veri": {"varliklar": list(rets.columns), "baslangic": str(rets.index[0].date()),
+                    "bitis": str(rets.index[-1].date()), "gun": len(rets)},
+           "ayarlar": CFG}
+
+    # 1) Örneklem dışı portföy testi
+    series, weights = {}, {}
+    for m in METHODS:
+        r, w, turn = be.run(rets, m, **CFG)
+        series[m], weights[m] = r, w
+        res.setdefault("portfoy", {})[m] = {**metrics.table(r), "ort_aylik_devir": float(turn.mean())}
+    res["portfoy_brut_esit"] = metrics.table(be.run(rets, "esit", **{**CFG, "cost_bps": 0, "slippage_bps": 0})[0])
+
+    per = {}
+    for name, (a, b) in be.PERIODS.items():
+        seg = {m: s.loc[a:b] for m, s in series.items()}
+        if len(seg["esit"]) > 20:
+            per[name] = {m: {"getiri": float(np.expm1(x.sum())), "maks_dusus": metrics.max_drawdown(x),
+                             "volatilite": metrics.ann_vol(x)} for m, x in seg.items()}
+    res["donemler"] = per
+
+    # 2) VaR / CVaR geriye dönük testi (eşit ağırlıklı portföy, günlük, 1 adım ileri)
+    ew = np.ones(rets.shape[1]) / rets.shape[1]
     pr = risk.portfolio_returns(rets, ew)
-    out = {"veri": {"varliklar": list(rets.columns), "baslangic": str(rets.index[0].date()),
-                    "bitis": str(rets.index[-1].date()), "gozlem": len(rets)}}
+    bt = volatility.rolling_backtest(pr, window=500, refit_every=20, alpha=0.95)
+    res["var_backtest_95"] = volatility.evaluate_backtest(bt, 0.95)
 
-    bt = volatility.rolling_backtest(pr, window=500, refit_every=20)
-    out["var_backtest_95"] = volatility.evaluate_backtest(bt, 0.95)
-
-    res = {}
-    for m in ("esit", "minvar", "mincvar"):
-        r, _ = optimize.walk_forward(rets, m, window=500, rebalance=21)
-        res[m] = {"yillik_volatilite": risk.annual_vol(r), "cvar_95_1g": risk.cvar_historical(r),
-                  "maks_dusus": risk.max_drawdown(r), "sharpe": risk.sharpe(r)}
-    out["orneklem_disi_optimizasyon"] = res
-
+    # 3) ML risk rejimi (zaman serisi CV, boşluklu)
     df = regime.make_features(pr)
     _, sc = regime.train_and_evaluate(df)
-    out["risk_rejimi_cv"] = sc
+    res["risk_rejimi_cv"] = sc
 
-    a = agent.run_agent(rets.iloc[-750:], ew)
-    out["ajan"] = {"kaynak": a["kaynak"], "dogrulama_gecti": a["dogrulama_gecti"]}
+    # 4) Ajan doğrulama
+    a = agent.run_agent(rets.iloc[-750:], ew, use_llm=False)
+    res["ajan"] = {"kaynak": a["kaynak"], "dogrulama_gecti": a["dogrulama_gecti"]}
 
-    Path("results").mkdir(exist_ok=True)
-    Path("results/backtest_results.json").write_text(json.dumps(out, indent=2, ensure_ascii=False, default=float))
-    print(json.dumps(out, indent=2, ensure_ascii=False, default=float))
+    (OUT / "backtest_results.json").write_text(json.dumps(res, indent=2, ensure_ascii=False, default=float))
+
+    # Grafikler
+    fig, ax = plt.subplots(figsize=(10, 5))
+    for m, s in series.items():
+        ax.plot(np.exp(s.cumsum()), label=METHODS[m])
+    ax.set_title("Örneklem dışı birikimli değer (net, TL)"); ax.set_yscale("log"); ax.legend(); ax.grid(alpha=.3)
+    fig.tight_layout(); fig.savefig(OUT / "equity.png", dpi=120); plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(10, 4))
+    for m, s in series.items():
+        wlt = np.exp(s.cumsum()); ax.plot(wlt / wlt.cummax() - 1, label=METHODS[m])
+    ax.set_title("Düşüş (drawdown)"); ax.legend(); ax.grid(alpha=.3)
+    fig.tight_layout(); fig.savefig(OUT / "drawdown.png", dpi=120); plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(10, 4))
+    ax.plot(bt.index, bt["gercek"], lw=.5, color="gray", label="Gerçekleşen getiri")
+    ax.plot(bt.index, -bt["var_garch"], lw=1, label="−VaR %95 (GJR-GARCH-t)")
+    ax.plot(bt.index, -bt["var_tarihsel"], lw=1, label="−VaR %95 (tarihsel)")
+    hit = bt["gercek"] < -bt["var_garch"]
+    ax.scatter(bt.index[hit], bt["gercek"][hit], s=6, color="red", label="GARCH ihlali")
+    ax.set_title("VaR geriye dönük testi — eşit ağırlıklı portföy"); ax.legend(fontsize=8); ax.grid(alpha=.3)
+    fig.tight_layout(); fig.savefig(OUT / "var_backtest.png", dpi=120); plt.close(fig)
+
+    w = weights["minvar"].rename(columns=NAMES)
+    fig, ax = plt.subplots(figsize=(10, 4)); ax.stackplot(w.index, w.T.values, labels=w.columns)
+    ax.set_title("Minimum varyans ağırlıkları (aylık)"); ax.legend(fontsize=7, loc="upper left"); ax.set_ylim(0, 1)
+    fig.tight_layout(); fig.savefig(OUT / "weights_minvar.png", dpi=120); plt.close(fig)
+
+    write_report(res)
+    print(json.dumps(res, indent=2, ensure_ascii=False, default=float))
+
+
+def write_report(res):
+    v, p = res["veri"], res["portfoy"]
+    L = ["# PortfoMind AI — Backtest Sonuçları", "",
+         f"> Otomatik üretildi: {res['olusturma']} · `python backtest.py`" +
+         (" · **DEMO (sentetik veri) — gerçek sonuç değildir**" if res["demo"] else ""), "",
+         "## Veri ve varsayımlar", "",
+         f"- Varlıklar: {', '.join(NAMES.get(x, x) for x in v['varliklar'])} (USD varlıklar USD/TRY ile TL'ye çevrildi)",
+         f"- Dönem: {v['baslangic']} – {v['bitis']} ({v['gun']} işlem günü), kaynak: Yahoo Finance (düzeltilmiş kapanış)",
+         f"- Eğitim penceresi {res['ayarlar']['window']} gün, yeniden dengeleme {res['ayarlar']['rebalance']} günde bir, "
+         f"tek varlık üst sınırı %{100*res['ayarlar']['max_weight']:.0f}, açığa satış yok",
+         f"- İşlem maliyeti {res['ayarlar']['cost_bps']:.0f} bp + kayma {res['ayarlar']['slippage_bps']:.0f} bp, devir başına",
+         "- Look-ahead önlemi: ağırlıklar yalnızca yeniden dengeleme gününden önceki verilerle hesaplanır, ertesi gün uygulanır; "
+         "ağırlıklar dönem içinde fiyatla kayar. Risksiz faiz 0 alınmıştır (Sharpe/Sortino TL bazında mutlak getiriyle).", "",
+         "## 1. Örneklem dışı portföy performansı (net)", "",
+         "| Yöntem | CAGR | Volatilite | Sharpe | Sortino | Maks. düşüş | CVaR %95 1g | Ort. devir |",
+         "|---|---|---|---|---|---|---|---|"]
+    for m, name in METHODS.items():
+        x = p[m]
+        L.append(f"| {name} | {pct(x['CAGR'])} | {pct(x['Yıllık volatilite'])} | {x['Sharpe']:.2f} | {x['Sortino']:.2f} | "
+                 f"{pct(x['Maks. düşüş'])} | {pct(x['CVaR %95 (1g)'])} | {pct(x['ort_aylik_devir'])} |")
+    g = res["portfoy_brut_esit"]
+    L += ["", f"Karşılaştırma: maliyetsiz eşit ağırlık CAGR {pct(g['CAGR'])}, Sharpe {g['Sharpe']:.2f}.", "",
+          "![Birikimli değer](results/equity.png)", "", "![Düşüş](results/drawdown.png)", "",
+          "![Ağırlıklar](results/weights_minvar.png)", "", "## 2. Dönem bazında sonuçlar", "",
+          "| Dönem | " + " | ".join(METHODS.values()) + " |", "|---|" + "---|" * len(METHODS)]
+    for d, row in res["donemler"].items():
+        L.append(f"| {d} | " + " | ".join(f"{pct(row[m]['getiri'])} / DD {pct(row[m]['maks_dusus'])}" for m in METHODS) + " |")
+    vb = res["var_backtest_95"]
+    L += ["", "Hücre: dönem getirisi / dönem içi maksimum düşüş.", "",
+          f"## 3. VaR ve CVaR geriye dönük testi (%95, 1 gün, {vb['gozlem']} gözlem)", "",
+          "| Model | İhlal | İhlal oranı (beklenen %5) | Kupiec p | Christoffersen p | QLIKE | İhlal günü ort. kayıp | İhlal günü ort. CVaR tahmini |",
+          "|---|---|---|---|---|---|---|---|"]
+    for m, nm in (("garch", "GJR-GARCH(1,1)-t"), ("tarihsel", "Tarihsel simülasyon")):
+        x = vb[m]
+        L.append(f"| {nm} | {x['ihlal']} | {pct(x['ihlal_orani'])} | {x['kupiec_p']:.3f} | {x['christoffersen_p']:.3f} | "
+                 f"{x['qlike']:.3f} | {pct(x['ihlal_gunu_ort_kayip'])} | {pct(x['ihlal_gunu_ort_cvar_tahmini'])} |")
+    rc = res["risk_rejimi_cv"]
+    L += ["", "p > 0,05: model %5 düzeyinde reddedilmez. QLIKE: düşük daha iyi. CVaR uyumu: son iki sütun birbirine yakınsa "
+          "kuyruk kaybı iyi tahmin ediliyor.", "", "![VaR](results/var_backtest.png)", "",
+          "## 4. Makine öğrenmesi risk rejimi (21 gün ileri, 3 sınıf)", "",
+          f"Zaman serisi çapraz doğrulama (5 kat, 21 gün boşluk) makro-F1: **XGBoost {rc['xgboost_f1']:.3f}**, "
+          f"naif model (mevcut volatilite sürer) {rc['naif_f1']:.3f}.", "",
+          "## 5. AI Agent doğrulaması", "",
+          f"Rapor kaynağı: `{res['ajan']['kaynak']}`, sayısal doğrulama: **{'geçti' if res['ajan']['dogrulama_gecti'] else 'KALDI'}**.", "",
+          "## Sınırlamalar", "",
+          "- Yahoo Finance resmî olmayan bir kaynaktır; temettü/bölünme düzeltmeleri ve eksik günler hata içerebilir.",
+          "- Hayatta kalma yanlılığı: bugün işlem gören hisseler seçilmiştir.",
+          "- Vergi, döviz alım-satım makası ve likidite kısıtları modellenmemiştir.",
+          "- Geçmiş performans gelecekteki sonuçların göstergesi değildir; bu çalışma yatırım tavsiyesi değildir.", ""]
+    Path("BACKTEST.md").write_text("\n".join(L))
 
 
 if __name__ == "__main__":
