@@ -118,6 +118,19 @@ def main(demo=False):
     print(json.dumps(res, indent=2, ensure_ascii=False, default=float))
 
 
+def regime_verdict(rc):
+    """Kat bazında eşleştirilmiş fark: ortalama fark katlar arası std'nin yarısından (veya 0,01'den) küçükse 'eşit'."""
+    best = "xgboost_v2_f1" if rc["xgboost_v2_f1"] >= rc["xgboost_v1_f1"] else "xgboost_v1_f1"
+    d = np.array(rc["katlar"][best]) - np.array(rc["katlar"]["naif_f1"])
+    name = "v2" if best == "xgboost_v2_f1" else "v1"
+    txt = (f"Sonuç: en iyi ML modeli ({name}) ile naif model arasındaki ortalama fark {d.mean():+.3f} "
+           f"(katlar arası std {d.std(ddof=1):.3f}, {int((d > 0).sum())}/{len(d)} katta önde). ")
+    if abs(d.mean()) < 0.5 * d.std(ddof=1) or abs(d.mean()) < 0.01:
+        return txt + ("Fark anlamlı değil: model naif modelle **eşit** performans gösteriyor. 21 günlük ufukta volatilitenin "
+                      "kalıcılığı güçlü bir taban çizgisidir; model karar destekte açıklayıcı (SHAP) amaçla kullanılır.")
+    return txt + ("Model naif modeli **geçiyor**." if d.mean() > 0 else "Model naif modelin **gerisinde** kalıyor.")
+
+
 def write_report(res):
     v, p = res["veri"], res["portfoy"]
     L = ["# PortfoMind AI — Backtest Sonuçları", "",
@@ -171,10 +184,7 @@ def write_report(res):
           f"| Naif (mevcut volatilite sürer) | {rc['naif_f1']:.3f} | {rc['katlar']['naif_f1']} |",
           f"| XGBoost v1 (temel özellikler) | {rc['xgboost_v1_f1']:.3f} | {rc['katlar']['xgboost_v1_f1']} |",
           f"| XGBoost v2 (+ kur/endeks, ölçekten bağımsız özellikler, naif sınıf, dengeli ağırlık) | {rc['xgboost_v2_f1']:.3f} | {rc['katlar']['xgboost_v2_f1']} |",
-          "", (f"Sonuç: en iyi ML modeli ({'v2' if rc['xgboost_v2_f1'] >= rc['xgboost_v1_f1'] else 'v1'}) naif modeli **geçiyor**."
-               if max(rc['xgboost_v1_f1'], rc['xgboost_v2_f1']) > rc['naif_f1'] else
-               "Sonuç: makine öğrenmesi modeli naif modeli **geçemiyor**; volatilitenin kalıcılığı bu ufukta güçlü bir "
-               "taban çizgisidir. Model bu nedenle karar destekte yalnızca açıklayıcı (SHAP) amaçla kullanılır."), "",
+          "", regime_verdict(rc), "",
           "## 5. AI Agent doğrulaması", "",
           f"Rapor kaynağı: `{res['ajan']['kaynak']}`, sayısal doğrulama: **{'geçti' if res['ajan']['dogrulama_gecti'] else 'KALDI'}**.", "",
           "## Sınırlamalar", "",
