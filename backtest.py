@@ -76,7 +76,8 @@ def main(demo=False):
     res["var_backtest_95"] = volatility.evaluate_backtest(bt, 0.95)
 
     # 3) ML risk rejimi (zaman serisi CV, boşluklu)
-    df = regime.make_features(pr)
+    extra = pd.DataFrame({"usdtry": fx, "endeks": rets.iloc[:, 0]}, index=rets.index)
+    df = regime.make_features(pr, extra=extra)
     _, sc = regime.train_and_evaluate(df)
     res["risk_rejimi_cv"] = sc
 
@@ -165,8 +166,15 @@ def write_report(res):
     L += ["", "p > 0,05: model %5 düzeyinde reddedilmez. QLIKE: düşük daha iyi. CVaR uyumu: son iki sütun birbirine yakınsa "
           "kuyruk kaybı iyi tahmin ediliyor.", "", "![VaR](results/var_backtest.png)", "",
           "## 4. Makine öğrenmesi risk rejimi (21 gün ileri, 3 sınıf)", "",
-          f"Zaman serisi çapraz doğrulama (5 kat, 21 gün boşluk) makro-F1: **XGBoost {rc['xgboost_f1']:.3f}**, "
-          f"naif model (mevcut volatilite sürer) {rc['naif_f1']:.3f}.", "",
+          "Zaman serisi çapraz doğrulama (5 kat, 21 gün boşluk), makro-F1 (3 sınıf, rastgele tahmin ≈ 0,33):", "",
+          "| Model | Ortalama | Katlar |", "|---|---|---|",
+          f"| Naif (mevcut volatilite sürer) | {rc['naif_f1']:.3f} | {rc['katlar']['naif_f1']} |",
+          f"| XGBoost v1 (temel özellikler) | {rc['xgboost_v1_f1']:.3f} | {rc['katlar']['xgboost_v1_f1']} |",
+          f"| XGBoost v2 (+ kur/endeks, ölçekten bağımsız özellikler, naif sınıf, dengeli ağırlık) | {rc['xgboost_v2_f1']:.3f} | {rc['katlar']['xgboost_v2_f1']} |",
+          "", (f"Sonuç: en iyi ML modeli ({'v2' if rc['xgboost_v2_f1'] >= rc['xgboost_v1_f1'] else 'v1'}) naif modeli **geçiyor**."
+               if max(rc['xgboost_v1_f1'], rc['xgboost_v2_f1']) > rc['naif_f1'] else
+               "Sonuç: makine öğrenmesi modeli naif modeli **geçemiyor**; volatilitenin kalıcılığı bu ufukta güçlü bir "
+               "taban çizgisidir. Model bu nedenle karar destekte yalnızca açıklayıcı (SHAP) amaçla kullanılır."), "",
           "## 5. AI Agent doğrulaması", "",
           f"Rapor kaynağı: `{res['ajan']['kaynak']}`, sayısal doğrulama: **{'geçti' if res['ajan']['dogrulama_gecti'] else 'KALDI'}**.", "",
           "## Sınırlamalar", "",
