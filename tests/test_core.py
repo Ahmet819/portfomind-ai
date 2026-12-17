@@ -51,3 +51,24 @@ def test_verifier_rejects_invented_number(rets):
 def test_garch_forecast_positive(rets):
     sig, _ = volatility.forecast_sigma(risk.portfolio_returns(rets, np.ones(4) / 4))
     assert 0 < sig < 0.2
+
+
+def test_fetch_prices_with_fake_yfinance(monkeypatch):
+    """Ağ olmadan veri katmanını sınar: bir sembol ilk denemede boş döner, yeniden denemede gelir."""
+    import sys, types
+    import pandas as pd
+    calls = {}
+    idx = pd.bdate_range("2020-01-01", periods=400)
+
+    def download(t, **kw):
+        calls[t] = calls.get(t, 0) + 1
+        if t == "B" and calls[t] == 1:
+            return pd.DataFrame()
+        base = {"A": 10.0, "B": 20.0, "GC=F": 1500.0, "USDTRY=X": 30.0}[t]
+        return pd.DataFrame({"Close": base * np.exp(np.linspace(0, 0.1, len(idx)))}, index=idx)
+
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(download=download))
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    df = data.fetch_prices(["A", "B", "GC=F"])
+    assert list(df.columns) == ["A", "B", "GC=F"] and len(df) == 400 and calls["B"] == 2
+    assert abs(df["GC=F"].iloc[0] - 1500 * 30) < 1e-6
