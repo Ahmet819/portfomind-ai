@@ -37,6 +37,14 @@ def fetch_prices(tickers, start="2016-01-01", end=None, to_try=True, usd_assets=
     return df[list(tickers)]
 
 
+def fetch_series(ticker, start="2016-01-01", end=None):
+    """Tek bir seriyi (ör. ^IRX faiz, USDTRY=X) indirir."""
+    import yfinance as yf
+    s = _download_one(yf, ticker, start, end)
+    s.index = pd.to_datetime(s.index).tz_localize(None)
+    return s
+
+
 def clean_prices(df, max_gap=5):
     """Tatil/eksik günleri sınırlı ileri doldurma ile düzeltir, tamamen boş satırları atar."""
     df = df.sort_index().ffill(limit=max_gap).dropna(how="any")
