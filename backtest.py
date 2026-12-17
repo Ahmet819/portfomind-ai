@@ -34,6 +34,13 @@ def main(demo=False):
     OUT.mkdir(exist_ok=True)
     prices = data.synthetic_prices(n=2200, k=6) if demo else data.fetch_prices(TICKERS, start="2016-01-01")
     rets = data.log_returns(prices)
+    # USD bazı için kur getirisi ve ABD 13 haftalık hazine bonosu faizi (yıllık, ondalık)
+    if demo:
+        fx = pd.Series(0.0004, index=rets.index)
+        rf_usd = pd.Series(0.02, index=rets.index)
+    else:
+        fx = np.log(data.fetch_series("USDTRY=X")).diff().reindex(rets.index).fillna(0.0)
+        rf_usd = (data.fetch_series("^IRX") / 100).reindex(rets.index).ffill().bfill()
     res = {"olusturma": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), "demo": demo,
            "veri": {"varliklar": list(rets.columns), "baslangic": str(rets.index[0].date()),
                     "bitis": str(rets.index[-1].date()), "gun": len(rets)},
@@ -45,6 +52,13 @@ def main(demo=False):
         r, w, turn = be.run(rets, m, **CFG)
         series[m], weights[m] = r, w
         res.setdefault("portfoy", {})[m] = {**metrics.table(r), "ort_aylik_devir": float(turn.mean())}
+    usd = {}
+    for m, r in series.items():
+        ru = r - fx.reindex(r.index)
+        rf_m = float(rf_usd.reindex(r.index).mean())
+        usd[m] = {**metrics.table(ru, rf_annual=rf_m), "rf_ort": rf_m}
+    res["portfoy_usd"] = usd
+    res["usd_tut_tl_cagr"] = metrics.cagr(fx.iloc[CFG["window"]:])
     res["portfoy_brut_esit"] = metrics.table(be.run(rets, "esit", **{**CFG, "cost_bps": 0, "slippage_bps": 0})[0])
 
     per = {}
@@ -115,7 +129,7 @@ def write_report(res):
          f"tek varlık üst sınırı %{100*res['ayarlar']['max_weight']:.0f}, açığa satış yok",
          f"- İşlem maliyeti {res['ayarlar']['cost_bps']:.0f} bp + kayma {res['ayarlar']['slippage_bps']:.0f} bp, devir başına",
          "- Look-ahead önlemi: ağırlıklar yalnızca yeniden dengeleme gününden önceki verilerle hesaplanır, ertesi gün uygulanır; "
-         "ağırlıklar dönem içinde fiyatla kayar. Risksiz faiz 0 alınmıştır (Sharpe/Sortino TL bazında mutlak getiriyle).", "",
+         "ağırlıklar dönem içinde fiyatla kayar. TL tablosunda risksiz faiz 0 alınmıştır; USD tablosunda ABD hazine bonosu faizi kullanılır.", "",
          "## 1. Örneklem dışı portföy performansı (net)", "",
          "| Yöntem | CAGR | Volatilite | Sharpe | Sortino | Maks. düşüş | CVaR %95 1g | Ort. devir |",
          "|---|---|---|---|---|---|---|---|"]
@@ -124,6 +138,14 @@ def write_report(res):
         L.append(f"| {name} | {pct(x['CAGR'])} | {pct(x['Yıllık volatilite'])} | {x['Sharpe']:.2f} | {x['Sortino']:.2f} | "
                  f"{pct(x['Maks. düşüş'])} | {pct(x['CVaR %95 (1g)'])} | {pct(x['ort_aylik_devir'])} |")
     g = res["portfoy_brut_esit"]
+    L += ["", f"Not: TL bazındaki getirilerin önemli kısmı enflasyon ve kur artışından gelir; aynı dönemde yalnızca USD tutmak "
+          f"TL bazında yıllık {pct(res['usd_tut_tl_cagr'])} getirmiştir. Bu nedenle aşağıdaki USD bazlı tablo daha anlamlıdır.", "",
+          "### USD bazında (risksiz faiz: ABD 13 haftalık hazine bonosu, dönem ort. "
+          f"{pct(res['portfoy_usd']['esit']['rf_ort'])})", "",
+          "| Yöntem | CAGR (USD) | Volatilite | Sharpe | Sortino | Maks. düşüş |", "|---|---|---|---|---|---|"]
+    for m, name in METHODS.items():
+        x = res["portfoy_usd"][m]
+        L.append(f"| {name} | {pct(x['CAGR'])} | {pct(x['Yıllık volatilite'])} | {x['Sharpe']:.2f} | {x['Sortino']:.2f} | {pct(x['Maks. düşüş'])} |")
     L += ["", f"Karşılaştırma: maliyetsiz eşit ağırlık CAGR {pct(g['CAGR'])}, Sharpe {g['Sharpe']:.2f}.", "",
           "![Birikimli değer](results/equity.png)", "", "![Düşüş](results/drawdown.png)", "",
           "![Ağırlıklar](results/weights_minvar.png)", "", "## 2. Dönem bazında sonuçlar", "",
